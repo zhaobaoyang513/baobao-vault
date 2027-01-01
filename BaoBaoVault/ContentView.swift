@@ -14,6 +14,11 @@ struct ContentView: View {
     @State private var showNewAlbum = false
     @State private var newAlbumName = ""
     @State private var albumToDelete: Album?
+    @State private var lockedAlbum: Album?
+    @State private var albumPinInput = ""
+    @State private var albumPinError = ""
+    @State private var pinAlbum: Album?
+    @State private var newPinInput = ""
 
     var body: some View {
         if lock.isUnlocked {
@@ -138,6 +143,49 @@ struct ContentView: View {
                 }
                 Button("取消", role: .cancel) { newAlbumName = "" }
             }
+            .alert("输入相册密码", isPresented: Binding(get: { lockedAlbum != nil },
+                                                     set: { if !$0 { lockedAlbum = nil } })) {
+                SecureField("密码", text: $albumPinInput).keyboardType(.numberPad)
+                Button("打开") {
+                    if let album = lockedAlbum {
+                        if lock.checkAlbumPIN(album.id, pin: albumPinInput) {
+                            store.openAlbum(album.id)
+                            inAlbum = true
+                            lockedAlbum = nil
+                        } else {
+                            albumPinError = "密码不对"
+                        }
+                    }
+                }
+                Button("面容 ID") {
+                    if let album = lockedAlbum {
+                        lock.faceID { ok in
+                            if ok {
+                                store.openAlbum(album.id)
+                                inAlbum = true
+                                lockedAlbum = nil
+                            }
+                        }
+                    }
+                }
+                Button("取消", role: .cancel) { lockedAlbum = nil }
+            } message: {
+                Text(albumPinError.isEmpty ? "「\(lockedAlbum?.name ?? "")」已上锁" : albumPinError)
+            }
+            .alert("设置相册密码", isPresented: Binding(get: { pinAlbum != nil },
+                                                     set: { if !$0 { pinAlbum = nil } })) {
+                SecureField("新密码（至少4位）", text: $newPinInput).keyboardType(.numberPad)
+                Button("保存") {
+                    if let album = pinAlbum, newPinInput.count >= 4 {
+                        lock.setAlbumPIN(album.id, pin: newPinInput)
+                        store.reloadAlbums()
+                    }
+                    pinAlbum = nil
+                }
+                Button("取消", role: .cancel) { pinAlbum = nil }
+            } message: {
+                Text("给「\(pinAlbum?.name ?? "")」设密码，打开时输密码或用面容 ID")
+            }
             .confirmationDialog("删除相册「\(albumToDelete?.name ?? "")」？里面的照片视频会一起删掉",
                                 isPresented: Binding(get: { albumToDelete != nil },
                                                      set: { if !$0 { albumToDelete = nil } })) {
@@ -155,8 +203,14 @@ struct ContentView: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 18) {
                 ForEach(store.albums) { album in
                     Button {
-                        store.openAlbum(album.id.isEmpty ? nil : album.id)
-                        inAlbum = true
+                        if !album.id.isEmpty && lock.albumHasPIN(album.id) {
+                            lockedAlbum = album
+                            albumPinInput = ""
+                            albumPinError = ""
+                        } else {
+                            store.openAlbum(album.id.isEmpty ? nil : album.id)
+                            inAlbum = true
+                        }
                     } label: {
                         VStack(alignment: .leading, spacing: 8) {
                             ZStack {
@@ -172,13 +226,26 @@ struct ContentView: View {
                             }
                             .frame(height: 150)
                             .clipShape(RoundedRectangle(cornerRadius: 16))
-                            Text(album.name).font(.headline).foregroundStyle(.primary)
+                            HStack(spacing: 4) {
+                                Text(album.name).font(.headline).foregroundStyle(.primary)
+                                if !album.id.isEmpty && lock.albumHasPIN(album.id) {
+                                    Image(systemName: "lock.fill").font(.caption).foregroundStyle(.orange)
+                                }
+                            }
                             Text("\(album.count) 项").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
                         if !album.id.isEmpty {
+                            Button { pinAlbum = album; newPinInput = "" } label: {
+                                Label(lock.albumHasPIN(album.id) ? "改相册密码" : "给相册设密码", systemImage: "lock")
+                            }
+                            if lock.albumHasPIN(album.id) {
+                                Button { lock.removeAlbumPIN(album.id); store.reloadAlbums() } label: {
+                                    Label("取消相册密码", systemImage: "lock.open")
+                                }
+                            }
                             Button(role: .destructive) { albumToDelete = album } label: {
                                 Label("删除相册", systemImage: "trash")
                             }

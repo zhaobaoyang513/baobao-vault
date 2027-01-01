@@ -38,3 +38,29 @@ final class LockManager: ObservableObject {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 }
+
+extension LockManager {
+    func albumHasPIN(_ album: String) -> Bool {
+        UserDefaults.standard.string(forKey: "album_pin_\(album)") != nil
+    }
+    func setAlbumPIN(_ album: String, pin: String) {
+        UserDefaults.standard.set(hash(pin), forKey: "album_pin_\(album)")
+    }
+    func removeAlbumPIN(_ album: String) {
+        UserDefaults.standard.removeObject(forKey: "album_pin_\(album)")
+    }
+    func checkAlbumPIN(_ album: String, pin: String) -> Bool {
+        UserDefaults.standard.string(forKey: "album_pin_\(album)") == hash(pin)
+    }
+    func faceID(completion: @escaping (Bool) -> Void) {
+        let ctx = LAContext()
+        var err: NSError?
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &err) else {
+            completion(false); return
+        }
+        ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
+                           localizedReason: "打开相册") { success, _ in
+            DispatchQueue.main.async { completion(success) }
+        }
+    }
+}
